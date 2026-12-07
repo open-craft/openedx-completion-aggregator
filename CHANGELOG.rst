@@ -14,6 +14,13 @@ Change Log
 Unreleased
 ~~~~~~~~~~
 
+[4.6.0] - 2026-12-07
+~~~~~~~~~~~~~~~~~~~~
+
+* Add ``COMPLETION_AGGREGATOR_COURSE_ACTIVITY_SIGNALS_EXCLUDED_COURSES`` setting
+  to skip the course-wide reaggregation triggered by the ``course_published``
+  and ``item_deleted`` signals for selected courses.
+
 [4.5.1] - 2026-12-07
 ~~~~~~~~~~~~~~~~~~~~
 

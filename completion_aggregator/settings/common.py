@@ -45,6 +45,13 @@ def plugin_settings(settings):
     # 2. It's not possible to revert this change by reaggregation without manually removing existing Aggregators.
     settings.COMPLETION_AGGREGATOR_AGGREGATE_UNRELEASED_BLOCKS = False
 
+    # Course keys (e.g. "course-v1:Org+Course+Run") for which the course-wide reaggregation triggered by the
+    # `course_published` and `item_deleted` signals is skipped. It only matters when `ENABLE_COURSE_ACTIVITY_SIGNALS`
+    # is enabled. Each of these signals marks all users with Aggregators in the course as stale, which is too expensive
+    # for courses with a very large number of learners. Aggregators in excluded courses are not updated after course
+    # changes; use the `reaggregate_course` management command to refresh them when needed.
+    settings.COMPLETION_AGGREGATOR_COURSE_ACTIVITY_SIGNALS_EXCLUDED_COURSES = []
+
     # -------------------------------------------------------------------------
     # Performance tuning settings
     # -------------------------------------------------------------------------

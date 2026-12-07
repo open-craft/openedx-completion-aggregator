@@ -20,6 +20,20 @@ def test_production_settings():
     assert settings.COMPLETION_AGGREGATOR_TRACKING_EVENT_TYPES == settings.COMPLETION_AGGREGATOR_BLOCK_TYPES
 
 
+@override_settings(ENV_TOKENS={
+    'COMPLETION_AGGREGATOR_COURSE_ACTIVITY_SIGNALS_EXCLUDED_COURSES': ['course-v1:edX+test+2018'],
+})
+def test_production_settings_excluded_courses():
+    """
+    Test that the courses excluded from course activity signals can be set in production settings.
+    """
+    common_settings.plugin_settings(settings)
+    assert not settings.COMPLETION_AGGREGATOR_COURSE_ACTIVITY_SIGNALS_EXCLUDED_COURSES
+
+    aws_settings.plugin_settings(settings)
+    assert settings.COMPLETION_AGGREGATOR_COURSE_ACTIVITY_SIGNALS_EXCLUDED_COURSES == ['course-v1:edX+test+2018']
+
+
 def test_event_tracking_backends():
     """
     Test that the completion aggregator events are whitelisted on the ERB backends.

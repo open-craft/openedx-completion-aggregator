@@ -105,6 +105,37 @@ class SignalsTestCase(TestCase):
         stale_qs = StaleCompletion.objects.filter(course_key=block_key.course_key, force=True)
         assert stale_qs.count() == len(self.extra_users)
 
+    @override_settings(COMPLETION_AGGREGATOR_COURSE_ACTIVITY_SIGNALS_EXCLUDED_COURSES=['course-v1:edX+test+2018'])
+    def test_course_published_handler_excluded_course(self):
+        course_key = CourseKey.from_string('course-v1:edX+test+2018')
+        other_course_key = CourseKey.from_string('course-v1:edX+other+2018')
+        self.setup_active_users(course_key)
+        self.setup_active_users(other_course_key)
+
+        course_published_handler(course_key)
+        course_published_handler(other_course_key)
+
+        assert not StaleCompletion.objects.filter(course_key=course_key).exists()
+        assert StaleCompletion.objects.filter(course_key=other_course_key, force=True).count() == len(self.extra_users)
+
+    @override_settings(COMPLETION_AGGREGATOR_COURSE_ACTIVITY_SIGNALS_EXCLUDED_COURSES=['course-v1:edX+test+2018'])
+    def test_item_deleted_handler_excluded_course(self):
+        block_key = UsageKey.from_string('block-v1:edX+test+2018+type@problem+block@one-plus-one')
+        self.setup_active_users(block_key.course_key)
+        item_deleted_handler(block_key, self.user.id)
+        assert not StaleCompletion.objects.filter(course_key=block_key.course_key).exists()
+
+    @override_settings(COMPLETION_AGGREGATOR_COURSE_ACTIVITY_SIGNALS_EXCLUDED_COURSES=['course-v1:edX+test+2018'])
+    def test_cohort_signal_handler_excluded_course(self):
+        """
+        Excluding a course does not affect updates for a single user.
+        """
+        course_key = CourseKey.from_string('course-v1:edX+test+2018')
+        user = get_user_model().objects.create(username='deleter')
+        with patch('completion_aggregator.core.compat', StubCompat([])):
+            cohort_updated_handler(user, course_key)
+            assert StaleCompletion.objects.filter(username=user.username, course_key=course_key, force=True).exists()
+
     def test_cohort_signal_handler(self):
         course_key = CourseKey.from_string('course-v1:edX+test+2018')
         user = get_user_model().objects.create(username='deleter')
