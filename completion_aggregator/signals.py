@@ -20,7 +20,7 @@ def register():
     """
     post_save.connect(completion_updated_handler, sender=compat.get_aggregated_model())
 
-    if not getattr(settings, 'ENABLE_COURSE_ACTIVITY_SIGNALS', False):
+    if not _course_activity_signals_enabled():
         return
     try:
         from xmodule.modulestore.django import SignalHandler
@@ -47,6 +47,18 @@ def register():
         log.info(ginkgo_error_template, "ENROLLMENT_TRACK_UPDATED")
     else:
         ENROLLMENT_TRACK_UPDATED.connect(cohort_updated_handler)
+
+
+def _course_activity_signals_enabled():
+    """
+    Return True if aggregators should be updated after course changes.
+
+    `ENABLE_COURSE_ACTIVITY_SIGNALS` is the legacy name of this setting, kept for backward compatibility.
+    """
+    return any(
+        getattr(settings, setting_name, False)
+        for setting_name in ('COMPLETION_AGGREGATOR_COURSE_ACTIVITY_SIGNALS', 'ENABLE_COURSE_ACTIVITY_SIGNALS')
+    )
 
 
 # Signal handlers frequently ignore arguments passed to them.  No need to lint them.

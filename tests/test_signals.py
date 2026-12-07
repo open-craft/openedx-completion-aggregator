@@ -6,7 +6,9 @@ Demonstrate that the signals connect the handler to the aggregated model.
 
 from __future__ import absolute_import, division, print_function, unicode_literals
 
-from mock import patch
+from unittest.mock import MagicMock, patch
+
+import ddt
 from opaque_keys.edx.keys import CourseKey, UsageKey
 
 from django.contrib.auth import get_user_model
@@ -16,10 +18,12 @@ from django.utils.timezone import now
 from completion.models import BlockCompletion
 from completion_aggregator.batch import perform_aggregation
 from completion_aggregator.models import Aggregator, StaleCompletion
-from completion_aggregator.signals import cohort_updated_handler, course_published_handler, item_deleted_handler
+from completion_aggregator.signals import (cohort_updated_handler, course_published_handler, item_deleted_handler,
+                                           register)
 from test_utils.compat import StubCompat
 
 
+@ddt.ddt
 class SignalsTestCase(TestCase):
     """
     Test that the the post-save signal handler receives the signal when the aggregated model
@@ -142,3 +146,22 @@ class SignalsTestCase(TestCase):
         with patch('completion_aggregator.core.compat', StubCompat([])):
             cohort_updated_handler(user, course_key)
             assert StaleCompletion.objects.filter(username=user.username, course_key=course_key, force=True).exists()
+
+    @ddt.data(
+        ({}, False),
+        ({'COMPLETION_AGGREGATOR_COURSE_ACTIVITY_SIGNALS': True}, True),
+        ({'ENABLE_COURSE_ACTIVITY_SIGNALS': True}, True),
+        ({'COMPLETION_AGGREGATOR_COURSE_ACTIVITY_SIGNALS': False, 'ENABLE_COURSE_ACTIVITY_SIGNALS': True}, True),
+    )
+    @ddt.unpack
+    def test_register_course_activity_signals(self, course_activity_settings, expected_connected):
+        """
+        Course activity handlers are connected if the setting or its legacy alias is enabled.
+        """
+        modulestore_module = MagicMock()
+        with override_settings(**course_activity_settings), \
+                patch.dict('sys.modules', {'xmodule.modulestore.django': modulestore_module}):
+            register()
+        signal_handler = modulestore_module.SignalHandler
+        assert signal_handler.course_published.connect.called == expected_connected
+        assert signal_handler.item_deleted.connect.called == expected_connected
