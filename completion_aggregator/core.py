@@ -265,7 +265,14 @@ class AggregationUpdater:
             total_optional_possible += stats.optional_possible
             if stats.last_modified is not None:
                 last_modified = max(last_modified, stats.last_modified)
-        if self._aggregator_needs_update(block, last_modified, force):
+        new_stats = CompletionStats(
+            earned=total_earned,
+            possible=total_possible,
+            optional_earned=total_optional_earned,
+            optional_possible=total_optional_possible,
+            last_modified=last_modified,
+        )
+        if self._aggregator_needs_update(block, new_stats, force):
             if total_possible == 0.0:
                 percent = 1.0
             else:
@@ -302,13 +309,7 @@ class AggregationUpdater:
                 aggregator.last_modified = last_modified
                 aggregator.modified = timezone.now()
             self.updated_aggregators.append(aggregator)
-        return CompletionStats(
-            earned=total_earned,
-            possible=total_possible,
-            optional_earned=total_optional_earned,
-            optional_possible=total_optional_possible,
-            last_modified=last_modified,
-        )
+        return new_stats
 
     def update_for_excluded(self):
         """
@@ -353,18 +354,27 @@ class AggregationUpdater:
             last_modified=last_modified,
         )
 
-    def _aggregator_needs_update(self, block, modified, force):
+    def _aggregator_needs_update(self, block, stats, force):
         """
         Return True if the given aggregator block needs to be updated.
 
         This method assumes that the block has already been determined to be an aggregator.
+
+        Comparing timestamps alone is not enough. A partial update recalculates an aggregator
+        from the stored values of its unaffected children, which can be outdated if their own
+        changed blocks have not been processed yet. The aggregator still gets the newest
+        timestamp, so processing the older changes later would not make it newer.
         """
-        if Aggregator.block_is_registered_aggregator(block):
-            agg = self.aggregators.get(block)
-            if agg is None or force:
-                return True
-            return getattr(agg, 'last_modified', OLD_DATETIME) < modified
-        return False
+        if not Aggregator.block_is_registered_aggregator(block):
+            return False
+        agg = self.aggregators.get(block)
+        if agg is None or force:
+            return True
+        if getattr(agg, 'last_modified', OLD_DATETIME) < stats.last_modified:
+            return True
+        return (agg.earned, agg.possible, agg.optional_earned, agg.optional_possible) != (
+            stats.earned, stats.possible, stats.optional_earned, stats.optional_possible
+        )
 
     def resolve_stale_completions(self, changed_blocks, start):
         """

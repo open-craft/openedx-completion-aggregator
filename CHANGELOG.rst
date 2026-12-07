@@ -14,6 +14,15 @@ Change Log
 Unreleased
 ~~~~~~~~~~
 
+[4.5.1] - 2026-12-07
+~~~~~~~~~~~~~~~~~~~~
+
+* Fix aggregators that were left with outdated values when stale completions
+  were processed out of chronological order. Aggregators are now also updated
+  when their recalculated values differ from the stored ones.
+* Fix ``perform_aggregation`` skipping the oldest StaleCompletions when the
+  number of pending StaleCompletions exceeded the batch size.
+
 [4.5.0] - 2026-05-19
 ~~~~~~~~~~~~~~~~~~~~
 

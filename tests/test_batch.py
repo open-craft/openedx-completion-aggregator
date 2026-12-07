@@ -89,6 +89,28 @@ def test_with_multiple_batches(mock_task, users):
 
 @override_settings(COMPLETION_AGGREGATOR_ASYNC_AGGREGATION=True)
 @patch('completion_aggregator.tasks.aggregation_tasks.update_aggregators.apply_async')
+def test_oldest_batch_not_skipped(mock_task, users):
+    """
+    The oldest StaleCompletions are processed even if the ID range is not a multiple of the batch size.
+    """
+    course_key = CourseKey.from_string('course-v1:OpenCraft+Onboarding+2018')
+    StaleCompletion.objects.create(
+        username=users[0].username,
+        course_key=course_key,
+        block_key=course_key.make_usage_key('video', 'video-0'),
+    )
+    for i in range(3):
+        StaleCompletion.objects.create(
+            username=users[1].username,
+            course_key=course_key,
+            block_key=course_key.make_usage_key('video', f'video-{i}'),
+        )
+    perform_aggregation(batch_size=2)
+    assert {call[1]['kwargs']['username'] for call in mock_task.call_args_list} == {user.username for user in users}
+
+
+@override_settings(COMPLETION_AGGREGATOR_ASYNC_AGGREGATION=True)
+@patch('completion_aggregator.tasks.aggregation_tasks.update_aggregators.apply_async')
 def test_with_stale_completions(mock_task, users):
     course_key = CourseKey.from_string('course-v1:OpenCraft+Onboarding+2018')
     for user in users:

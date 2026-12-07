@@ -657,6 +657,90 @@ class PartialUpdateTest(TestCase):
         self.assertEqual(course_agg.last_modified, new_completions[1].modified)
 
 
+@override_settings(COMPLETION_AGGREGATOR_ASYNC_AGGREGATION=True)
+class StoredAggregatorUpdateTest(TestCase):
+    """
+    Test partial updates that reuse the stored values of unaffected aggregators.
+
+    Aggregation is asynchronous, so creating a BlockCompletion only marks it as
+    stale and the updates run in the order chosen by each test.
+    """
+    def setUp(self):
+        super().setUp()
+        self.user = get_user_model().objects.create()
+        self.course_key = CourseKey.from_string('course-v1:OpenCraft+Onboarding+2018')
+        self.blocks = [
+            self.course_key.make_usage_key('course', 'course'),
+            self.course_key.make_usage_key('chapter', 'course-chapter1'),
+            self.course_key.make_usage_key('chapter', 'course-chapter2'),
+            self.course_key.make_usage_key('html', 'course-chapter1-block1'),
+            self.course_key.make_usage_key('html', 'course-chapter1-block2'),
+            self.course_key.make_usage_key('html', 'course-chapter2-block1'),
+            self.course_key.make_usage_key('html', 'course-chapter2-block2'),
+        ]
+        patch = mock.patch('completion_aggregator.core.compat', StubCompat(self.blocks))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    @XBlock.register_temp_plugin(CourseBlock, 'course')
+    @XBlock.register_temp_plugin(OtherAggBlock, 'chapter')
+    @XBlock.register_temp_plugin(HTMLBlock, 'html')
+    def test_out_of_order_partial_updates(self):
+        """
+        Process changed blocks in reverse chronological order.
+
+        A partial update recalculates the parent from the stale stored value of its unaffected
+        child, but it still stamps the parent with the newest completion's timestamp.
+        When the older completion is processed afterward, the parent must still be updated.
+        """
+        AggregationUpdater(self.user, self.course_key, mock.MagicMock()).update()
+        instant = now()
+        older = BlockCompletion.objects.create(
+            user=self.user,
+            context_key=self.course_key,
+            block_key=self.blocks[3],
+            completion=1.0,
+            modified=instant - timedelta(minutes=5),
+        )
+        newer = BlockCompletion.objects.create(
+            user=self.user,
+            context_key=self.course_key,
+            block_key=self.blocks[5],
+            completion=1.0,
+            modified=instant,
+        )
+
+        AggregationUpdater(self.user, self.course_key, mock.MagicMock()).update(changed_blocks={newer.block_key})
+        course_agg = Aggregator.objects.get(course_key=self.course_key, block_key=self.blocks[0])
+        self.assertEqual(course_agg.earned, 1.0)
+        self.assertEqual(course_agg.last_modified, newer.modified)
+
+        AggregationUpdater(self.user, self.course_key, mock.MagicMock()).update(changed_blocks={older.block_key})
+        course_agg.refresh_from_db()
+        chap1_agg = Aggregator.objects.get(course_key=self.course_key, block_key=self.blocks[1])
+        self.assertEqual(chap1_agg.earned, 1.0)
+        self.assertEqual(course_agg.earned, 2.0)
+        self.assertEqual(course_agg.last_modified, newer.modified)
+
+    @XBlock.register_temp_plugin(CourseBlock, 'course')
+    @XBlock.register_temp_plugin(OtherAggBlock, 'chapter')
+    @XBlock.register_temp_plugin(HTMLBlock, 'html')
+    def test_unchanged_aggregators_not_rewritten(self):
+        """
+        Aggregators whose values and timestamps are unchanged are not written again.
+        """
+        BlockCompletion.objects.create(
+            user=self.user,
+            context_key=self.course_key,
+            block_key=self.blocks[3],
+            completion=1.0,
+        )
+        AggregationUpdater(self.user, self.course_key, mock.MagicMock()).update()
+
+        updater = AggregationUpdater(self.user, self.course_key, mock.MagicMock())
+        assert not updater.calculate_updated_aggregators()
+
+
 class TaskArgumentHandlingTestCase(TestCase):
     """
     Celery tasks must be called with primitive python types.
