@@ -20,7 +20,7 @@ def register():
     """
     post_save.connect(completion_updated_handler, sender=compat.get_aggregated_model())
 
-    if not getattr(settings, 'ENABLE_COURSE_ACTIVITY_SIGNALS', False):
+    if not _course_activity_signals_enabled():
         return
     try:
         from xmodule.modulestore.django import SignalHandler
@@ -49,8 +49,34 @@ def register():
         ENROLLMENT_TRACK_UPDATED.connect(cohort_updated_handler)
 
 
+def _course_activity_signals_enabled():
+    """
+    Return True if aggregators should be updated after course changes.
+
+    `ENABLE_COURSE_ACTIVITY_SIGNALS` is the legacy name of this setting, kept for backward compatibility.
+    """
+    return any(
+        getattr(settings, setting_name, False)
+        for setting_name in ('COMPLETION_AGGREGATOR_COURSE_ACTIVITY_SIGNALS', 'ENABLE_COURSE_ACTIVITY_SIGNALS')
+    )
+
+
 # Signal handlers frequently ignore arguments passed to them.  No need to lint them.
 # pylint: disable=unused-argument
+
+
+def _is_excluded_from_course_activity_signals(course_str, signal_name):
+    """
+    Return True if course-wide reaggregation is disabled for the course.
+
+    Course-wide reaggregation marks all users with Aggregators in the course as stale, which is too
+    expensive for courses with a very large number of learners.
+    """
+    excluded_courses = getattr(settings, 'COMPLETION_AGGREGATOR_COURSE_ACTIVITY_SIGNALS_EXCLUDED_COURSES', None)
+    if excluded_courses and course_str in {str(course) for course in excluded_courses}:
+        log.info("Skipping reaggregation of excluded course %s on %s signal", course_str, signal_name)
+        return True
+    return False
 
 
 def item_deleted_handler(usage_key, user_id, **kwargs):
@@ -61,12 +87,14 @@ def item_deleted_handler(usage_key, user_id, **kwargs):
     block is no longer part of the course graph, so we would be unable to find
     its parent blocks.
     """
-    log.debug("Updating aggregators due to item_deleted signal")
-
     # Ordinarily we have to worry about losing course run information when
     # extracting a course_key from a usage_key, but the item_delete signal is
     # only fired from split-mongo, so it will always contain the course run.
     course_str = str(usage_key.course_key)
+    if _is_excluded_from_course_activity_signals(course_str, 'item_deleted'):
+        return
+
+    log.debug("Updating aggregators due to item_deleted signal")
     handler_tasks.mark_all_stale.delay(course_key=course_str)
 
 
@@ -74,8 +102,11 @@ def course_published_handler(course_key, **kwargs):
     """
     Update aggregators when a general course change happens.
     """
-    log.debug("Updating aggregators due to course_published signal")
     course_str = str(course_key)
+    if _is_excluded_from_course_activity_signals(course_str, 'course_published'):
+        return
+
+    log.debug("Updating aggregators due to course_published signal")
     handler_tasks.mark_all_stale.delay(course_key=course_str)
 
 

@@ -75,6 +75,15 @@ openedx-completion-aggregator uses the pluggable django app pattern to ease inst
 
 3. If the aggregator is installed on an existing instance, then it's sometimes desirable to fill "Aggregate" data for the existing courses. There is the ``reaggregate_course`` management command, which prepares data that will be aggregated during the next ``run_aggregator_service`` run. However, the process of aggregating data for existing courses can place extremely high loads on both your celery workers and your MySQL database, so on large instances this process must be planned with great care. For starters, we recommend you disable any associated cron jobs, scale up your celery worker pool significantly, and scale up your database cluster and storage.
 
+4. When ``COMPLETION_AGGREGATOR_COURSE_ACTIVITY_SIGNALS`` is enabled, publishing a course or deleting a block from it marks the Aggregators of all its learners as stale, which then requires reaggregating the whole course. This can be too expensive for courses with a very large number of learners. You can disable this for specific courses with the ``COMPLETION_AGGREGATOR_COURSE_ACTIVITY_SIGNALS_EXCLUDED_COURSES`` setting::
+
+        ...
+        COMPLETION_AGGREGATOR_COURSE_ACTIVITY_SIGNALS_EXCLUDED_COURSES:
+          - course-v1:Org+Course+Run
+        ...
+
+    Aggregators in these courses are not updated after course changes, so they can be outdated until learners complete more blocks in the affected sections. Use the ``reaggregate_course`` management command to refresh them when needed.
+
 
 Design: Technical Details
 -------------------------
