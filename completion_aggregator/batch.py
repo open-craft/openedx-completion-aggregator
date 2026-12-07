@@ -77,7 +77,8 @@ def perform_aggregation(batch_size=10000, delay=0.0, limit=None, routing_key=Non
     stale_blocks = collections.defaultdict(set)
     forced_updates = set()
     enqueued = 0
-    for idx in range(max_id, min([min_id + batch_size, max_id]) - 1, -1 * batch_size):
+    # Process the most recent StaleCompletions first. The last batch must include `min_id`.
+    for idx in range(max_id, min_id - 1, -1 * batch_size):
         if enqueued >= limit:
             break
         evaluated = stale_queryset.filter(id__gt=idx - batch_size, id__lte=idx)
